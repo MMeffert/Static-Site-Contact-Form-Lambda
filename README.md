@@ -1,25 +1,86 @@
 # Static Site Contact Form Lambda
 
-AWS Lambda code for sending contact form emails from a static website. This solution uses AWS Lambda, API Gateway, SES, and Google reCAPTCHA Enterprise to provide a secure, serverless contact form for static websites.
+A serverless contact form backend for static websites. A visitor's browser posts the form to an API Gateway endpoint; a Lambda function validates it, checks a bot-protection proof (Google reCAPTCHA Enterprise by default, or ALTCHA), and sends the message by email through AWS SES. It was built for Roundhouse Partners Inc. sites and is published for anyone to reuse (MIT license).
 
-## Overview
+Status: active. It is a template, not a single running service: each site that uses it deploys its own Lambda, API Gateway and secrets in its own AWS account (region `us-east-1`).
 
-This repository contains everything you need to add a working contact form to your static website:
+## How it works
 
-- **Lambda Function**: Processes form submissions, validates input, verifies reCAPTCHA, and sends emails via SES (see `lambda/contact-form.ts`)
-- **Frontend Code**: JavaScript for form submission and reCAPTCHA integration
-- **Security**: Input validation, CORS protection, reCAPTCHA Enterprise bot protection
-- **Email**: AWS SES for reliable email delivery
+```
+Browser form --POST /contact--> API Gateway --> Lambda (lambda/contact-form.ts)
+                                                  |-- Secrets Manager (reCAPTCHA or ALTCHA keys)
+                                                  |-- reCAPTCHA Enterprise API, or ALTCHA proof check + DynamoDB replay table
+                                                  '-- SES SendEmail --> your inbox
+Browser (ALTCHA only) --GET /contact/challenge--> same Lambda
+```
 
-**Note**: The `index.js` file in the root is old example code. Use `lambda/contact-form.ts` for the production-ready implementation with reCAPTCHA Enterprise and enhanced security.
+- Backend: TypeScript compiled with `tsc` (target ES2020, strict) and run on the Lambda `nodejs22.x` runtime. AWS SDK v3 clients for SES, Secrets Manager and DynamoDB; `altcha-lib` for ALTCHA. Versions: `lambda/package.json`.
+- Frontend: vanilla JavaScript plus jQuery.
 
-## Prerequisites
+Files:
 
-- AWS Account
-- Domain name (for SES email verification)
-- Google Cloud account (for reCAPTCHA Enterprise)
-- Node.js and npm installed locally
-- AWS CLI configured
+- `lambda/contact-form.ts`: the Lambda handler (validation, sanitizing, CORS, CAPTCHA check, SES send).
+- `lambda/package.json`, `lambda/package-lock.json`, `lambda/tsconfig.json`: build and dependencies.
+- `lambda/tests/contact-form.test.cjs`, `lambda/tests/frontend.test.cjs`: backend and frontend tests.
+- `website/js/contact-form.js`, `website/js/recaptcha-loader.js`: browser scripts for submitting the form and loading reCAPTCHA.
+- `website/contact-form-example.html`: example form using reCAPTCHA.
+- `website/contact-form-altcha-example.html`: example form using ALTCHA.
+- `index.js`: old example code kept for reference only. Do not deploy it.
+- `SECURITY.md`: security policy. `CLAUDE.md`: notes for AI coding agents.
+
+## Setup (local)
+
+Prerequisites: Node.js and npm. For a real deployment you also need an AWS account with the AWS CLI configured, a domain for SES verification, and a Google Cloud account if you use reCAPTCHA Enterprise.
+
+```bash
+cd lambda
+npm ci
+npm run build   # tsc: writes contact-form.js next to the .ts file
+```
+
+There is no local server; the handler runs only in Lambda. To stand up the AWS side, follow the step-by-step sections below (reCAPTCHA, SES, Lambda, API Gateway, ALTCHA, frontend).
+
+## Config and secrets
+
+The Lambda reads these environment variables:
+
+| Variable | Used when | Meaning |
+| --- | --- | --- |
+| `FROM_EMAIL` | always | SES-verified sender address |
+| `TO_EMAIL` | always | Address that receives submissions |
+| `CAPTCHA_PROVIDER` | optional | `altcha` for ALTCHA; unset or anything else means reCAPTCHA |
+| `RECAPTCHA_SECRET_ARN` | reCAPTCHA | ARN of a Secrets Manager secret holding JSON `{"apiKey","projectId","siteKey"}` |
+| `ALTCHA_SECRET_ARN` | ALTCHA | ARN of a Secrets Manager secret holding JSON `{"hmacKey"}` |
+| `ALTCHA_CHALLENGE_TABLE` | ALTCHA | DynamoDB table name for replay protection |
+
+Secret values live only in AWS Secrets Manager (example name `your-site/recaptcha`); never commit them. The region is hard-coded to `us-east-1`. The CORS origin allowlist is hard-coded in `lambda/contact-form.ts` (`allowedOrigins`, placeholder `https://yourdomain.com`): edit it for your site. The browser script `website/js/contact-form.js` has a `site` value and the example HTML has API URL and site-key placeholders to replace.
+
+## Tests and CI
+
+```bash
+cd lambda
+npm ci
+npm test   # runs tsc, then node --test tests/*.test.cjs
+```
+
+AWS and reCAPTCHA calls are mocked, so tests send no email and need no credentials. There are no CI workflows in this repo (no `.github/`); run the tests before merging.
+
+## Deploy
+
+No automated deploy. Build, zip `contact-form.js`, `package.json` and `node_modules/`, and create or update the Lambda by hand as shown in "Instructions for Lambda Setup" below. There is no DEPLOY.md.
+
+## Gotchas and history
+
+- 2026-08 (PR #2): optional ALTCHA support added. Only the widget 2.x / v1 proof format is accepted; widget 3.x / v2 proofs are not.
+- `.gitignore` ignores `*.js` except `website/js/*.js`, so compiled output is never committed (`index.js` is tracked from before this rule).
+- The sender and recipient, region and allowed origins are not read from config files; changing them means editing code or Lambda environment variables as listed above.
+- Subjects must be strings of at most 200 characters with no control characters; they are rejected before any CAPTCHA or email step.
+- Do not switch only half of the system between providers: the frontend example and `CAPTCHA_PROVIDER` must match.
+
+## Where to read more
+
+- `SECURITY.md` for the security policy.
+- The sections below for AWS and frontend setup details, API testing, troubleshooting and cost.
 
 ## Instructions for reCAPTCHA Setup
 
