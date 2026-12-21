@@ -48,7 +48,7 @@ The Lambda reads these environment variables:
 | --- | --- | --- |
 | `FROM_EMAIL` | always | SES-verified sender address |
 | `TO_EMAIL` | always | Address that receives submissions |
-| `CAPTCHA_PROVIDER` | optional | `altcha` for ALTCHA; unset or anything else means reCAPTCHA |
+| `CAPTCHA_PROVIDER` | optional | `altcha` or `recaptcha`; unset means `recaptcha`; any other value makes every submission fail with a 500 |
 | `RECAPTCHA_SECRET_ARN` | reCAPTCHA | ARN of a Secrets Manager secret holding JSON `{"apiKey","projectId","siteKey"}` |
 | `ALTCHA_SECRET_ARN` | ALTCHA | ARN of a Secrets Manager secret holding JSON `{"hmacKey"}` |
 | `ALTCHA_CHALLENGE_TABLE` | ALTCHA | DynamoDB table name for replay protection |
@@ -71,7 +71,7 @@ No automated deploy. Build, zip `contact-form.js`, `package.json` and `node_modu
 
 ## Gotchas and history
 
-- 2026-08 (PR #2): optional ALTCHA support added. Only the widget 2.x / v1 proof format is accepted; widget 3.x / v2 proofs are not.
+- 2026-11 (PR #2): optional ALTCHA support added. Only the widget 2.x / v1 proof format is accepted; widget 3.x / v2 proofs are not.
 - `.gitignore` ignores `*.js` except `website/js/*.js`, so compiled output is never committed (`index.js` is tracked from before this rule).
 - The sender and recipient, region and allowed origins are not read from config files; changing them means editing code or Lambda environment variables as listed above.
 - Subjects must be strings of at most 200 characters with no control characters; they are rejected before any CAPTCHA or email step.
